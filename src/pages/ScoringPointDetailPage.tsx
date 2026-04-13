@@ -1,0 +1,308 @@
+import React, { useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { 
+  ArrowLeft, ChevronRight, Copy, CheckCircle2, 
+  AlertCircle, Info, FileText, BookOpen, 
+  Lightbulb, ExternalLink, ChevronDown, ChevronUp,
+  Sparkles, ShieldAlert, BarChart3
+} from 'lucide-react';
+import { useStore } from '../store/useStore';
+import { ScoringPointDetail, RiskLevel } from '../types';
+import { Button } from '../components/UI/Button';
+import { PageHeader } from '../components/common/PageHeader';
+import { clsx, type ClassValue } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+
+function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+// Mock Detail Data
+const MOCK_DETAIL: ScoringPointDetail = {
+  id: '2',
+  name: '施工进度计划合理性',
+  category: '施工进度',
+  score: 4,
+  maxScore: 10,
+  riskLevel: 'medium',
+  deductionReasons: [
+    '进度计划虽给出里程碑节点，但未明确关键工序（如桩基施工、地下室底板浇筑）的持续时间、工序搭接关系与关键线路计算依据（缺少网络计划/关键线路说明），可执行性不足；',
+    '资源保障仅给出高峰期人员与设备数量，未与各阶段工作量、峰值需求进行对应，缺少“资源曲线/劳动力计划表”，无法验证高峰期120人劳动力投入的真实性；',
+    '风险应对措施描述较笼统，未针对江苏地区典型的梅雨季节、材料到货延迟、多工种交叉作业等风险给出触发条件与调整策略（如压缩关键线路、增加班组、倒排节点）。',
+    '夜班值班安排不明确：未明确夜间作业的具体岗位配置，建议至少配备1名技术负责人、2名安全员、4名电工及2名应急抢险队员，并提供夜间照明专项布置图。'
+  ],
+  suggestions: [
+    '补充关键工序网络计划或关键线路计算说明（至少明确关键线路工序、工期占用与里程碑对应关系）；',
+    '增加分阶段资源投入计划（劳动力/设备配置表），并与里程碑节点绑定，细化劳动力直方图；',
+    '增加雨季与赶工专项方案（触发条件、组织措施、资源增配与节点调整方式），并在甘特图中体现调整预案。',
+    '细化夜间施工保障措施：明确夜间值班人员名单及职责，补充照明灯具配置表（如碘钨灯、LED投光灯数量及布置位置）。'
+  ],
+  requirements: '施工进度计划应完整、可执行，明确关键线路与里程碑节点；进度安排需与项目工期要求一致，并提供相应的资源保障措施（人员、设备、材料）及赶工/风险应对方案。特别需针对夜间施工、雨季施工等特殊时段制定专项保障措施。',
+  requirementSource: '招标文件《技术标响应细则》- “施工组织设计”部分 - 响应点：施工进度计划合理性。P232',
+  responseContent: '• 总工期：180日历天（完全响应招标文件要求180日历天）。\n• 关键线路：施工准备→测量放线→土方开挖（20天）→基础施工（30天）→主体结构（60天）→机电安装（30天）→装饰装修（30天）→系统调试（5天）→竣工验收（5天）。\n• 里程碑节点：\n  1）第30天：完成基础施工及底板浇筑；\n  2）第90天：完成主体结构封顶并验收；\n  3）第150天：完成机电安装及室内外装饰装修；\n  4）第175天：完成系统联调及消防验收；\n  5）第180天：完成竣工验收移交。\n• 资源保障：高峰期预计投入管理人员15人、劳务工人约120人（含木工40人、钢筋工30人、泥工30人、通用工20人），配置塔吊1台、挖机3台、混凝土泵2台；\n• 特殊时段措施：雨季采用“分区流水+夜间赶工”方式确保节点，夜间施工配备充足照明，实行管理人员24小时轮值制度。',
+  responseSource: '投标文件《施工组织设计》- 第4章《施工进度计划及保证措施》- 4.1《总体进度安排》、4.2《关键线路与里程碑》；甘特图见P56-P58'
+};
+
+export const ScoringPointDetailPage: React.FC = () => {
+  const { id, pointId } = useParams<{ id: string; pointId: string }>();
+  const navigate = useNavigate();
+  const { projects } = useStore();
+  const project = projects.find(p => p.id === id);
+
+  const [isReqExpanded, setIsReqExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const getScoreTextColor = (percentage: number) => {
+    if (percentage >= 80) return 'text-green-600';
+    if (percentage >= 60) return 'text-blue-600';
+    if (percentage >= 40) return 'text-yellow-600';
+    return 'text-red-600';
+  };
+
+  // File Switcher States
+  const [activeFileId, setActiveFileId] = useState<string>('f1');
+  const mockFiles = [
+    { id: 'f1', name: '投标文件-技术标-中建八局.pdf', score: 68.5 },
+    { id: 'f2', name: '投标文件-技术标-上海建工.pdf', score: 72.3 },
+    { id: 'f3', name: '投标文件-技术标-江苏建工.pdf', score: 65.8 },
+  ];
+
+  if (!project) {
+    return <div className="p-8 text-center">项目不存在</div>;
+  }
+
+  const handleCopy = () => {
+    const text = MOCK_DETAIL.deductionReasons.join('\n');
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="flex flex-col h-full w-full max-w-[1400px] mx-auto space-y-6 pb-12 p-6">
+      {/* 顶部栏/导航 */}
+      <PageHeader
+        title="响应点详情"
+        breadcrumbs={[
+          { label: '响应总览', onClick: () => navigate(`/projects/${id}/check-result`) },
+          { label: '响应点详情' }
+        ]}
+        onBack={() => navigate(`/projects/${id}/check-result`)}
+      />
+
+      {/* File Switcher Bar - More compact multi-line cards */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 flex flex-wrap items-center gap-3 shrink-0">
+        <div className="px-3 py-1.5 text-xs font-bold text-gray-400 uppercase tracking-wider shrink-0 border-r border-gray-100 mr-1">
+          检查对象 ({mockFiles.length})
+        </div>
+        {mockFiles.map((file) => (
+          <button
+            key={file.id}
+            onClick={() => setActiveFileId(file.id)}
+            title={file.name}
+            className={cn(
+              "flex flex-col items-start gap-1.5 p-2.5 rounded-xl text-sm font-bold transition-all border w-[160px] h-[72px] group relative overflow-hidden",
+              activeFileId === file.id 
+                ? "bg-brand/5 border-brand text-brand shadow-sm" 
+                : "bg-gray-50 border-transparent text-gray-500 hover:bg-gray-100 hover:text-gray-700"
+            )}
+          >
+            <div className="flex items-center gap-2 w-full">
+              <FileText size={14} className={activeFileId === file.id ? "text-brand" : "text-gray-400"} />
+              <span className={cn(
+                "px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 ml-auto",
+                activeFileId === file.id ? "bg-brand text-white" : "bg-gray-200 text-gray-500"
+              )}>
+                {file.score}分
+              </span>
+            </div>
+            <span className="flex-1 line-clamp-2 text-left text-[11px] leading-tight w-full font-medium">
+              {file.name}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* 响应结果概览区 */}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="flex items-center gap-4">
+            <div className={cn(
+              "w-12 h-12 rounded-xl flex items-center justify-center shrink-0",
+              MOCK_DETAIL.riskLevel === 'high' ? "bg-red-50 text-red-500" :
+              MOCK_DETAIL.riskLevel === 'medium' ? "bg-orange-50 text-orange-500" :
+              "bg-brand/5 text-brand"
+            )}>
+              {MOCK_DETAIL.riskLevel === 'high' ? <ShieldAlert size={28} /> : <BarChart3 size={28} />}
+            </div>
+            <div>
+              <h2 
+                className="text-xl font-bold text-gray-900 cursor-pointer hover:text-brand transition-colors"
+                onClick={() => navigate(`/projects/${id}/check-result`)}
+              >
+                {MOCK_DETAIL.name}
+              </h2>
+              <div className="flex items-center gap-3 mt-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm text-gray-500">匹配度：</span>
+                  <span className={cn(
+                    "text-lg font-bold",
+                    getScoreTextColor(MOCK_DETAIL.score / MOCK_DETAIL.maxScore * 100)
+                  )}>
+                    {Math.round(MOCK_DETAIL.score / MOCK_DETAIL.maxScore * 100)}%
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="flex gap-3">
+            <Button variant="primary" className="flex items-center gap-2 bg-brand hover:bg-brand-dark">
+              <Sparkles size={18} />
+              AI 优化建议
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* 扣分原因说明区 */}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-50 flex items-center justify-between bg-gray-50/30">
+          <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+            <AlertCircle size={16} className="text-orange-500" />
+            差异原因说明
+          </h3>
+          <button 
+            onClick={handleCopy}
+            className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-brand transition-colors"
+          >
+            {copied ? <CheckCircle2 size={14} className="text-green-500" /> : <Copy size={14} />}
+            {copied ? '已复制' : '复制内容'}
+          </button>
+        </div>
+        <div className="p-6 space-y-6">
+          <div className="space-y-3">
+            {MOCK_DETAIL.deductionReasons.map((reason, index) => (
+              <div key={index} className="flex gap-3 p-3 bg-red-50/30 rounded-xl border border-red-100/50">
+                <span className="flex items-center justify-center w-5 h-5 rounded-full bg-red-100 text-red-600 text-[10px] font-bold shrink-0 mt-0.5">
+                  {index + 1}
+                </span>
+                <p className="text-sm text-gray-700 leading-relaxed">{reason}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-4 border-t border-gray-100">
+            <h4 className="text-sm font-bold text-gray-900 mb-4 flex items-center gap-2">
+              <Lightbulb size={16} className="text-brand" />
+              优化建议
+            </h4>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {MOCK_DETAIL.suggestions.map((suggestion, index) => (
+                <div key={index} className="p-4 bg-brand/5 rounded-xl border border-brand/10 relative overflow-hidden group">
+                  <div className="absolute -right-2 -bottom-2 text-brand/5 group-hover:text-brand/10 transition-colors">
+                    <Sparkles size={64} />
+                  </div>
+                  <p className="text-xs text-brand-dark leading-relaxed relative z-10">
+                    {suggestion}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* 响应要求区 */}
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 flex flex-col">
+          <div className="px-6 py-4 border-b border-gray-50 bg-gray-50/30">
+            <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+              <BookOpen size={16} className="text-brand" />
+              响应要求
+            </h3>
+          </div>
+          <div className="p-6 flex-1 flex flex-col">
+            <div className="flex-1">
+              <div className={cn(
+                "text-sm text-gray-700 leading-relaxed overflow-hidden transition-all duration-300",
+                !isReqExpanded && "max-h-[120px]"
+              )}>
+                {MOCK_DETAIL.requirements}
+              </div>
+              {MOCK_DETAIL.requirements.length > 200 && (
+                <button 
+                  onClick={() => setIsReqExpanded(!isReqExpanded)}
+                  className="mt-2 text-xs text-brand font-medium flex items-center gap-1 hover:underline"
+                >
+                  {isReqExpanded ? (
+                    <>收起内容 <ChevronUp size={14} /></>
+                  ) : (
+                    <>展开全部 <ChevronDown size={14} /></>
+                  )}
+                </button>
+              )}
+            </div>
+            <div className="mt-6 pt-4 border-t border-gray-50">
+              <div className="flex items-start gap-2 p-3 bg-gray-50 rounded-xl border border-gray-100 group cursor-pointer hover:border-brand/30 transition-all">
+                <Info size={14} className="text-gray-400 mt-0.5" />
+                <div className="flex-1">
+                  <div className="text-[10px] text-gray-400 mb-1">来源章节</div>
+                  <div className="text-xs text-gray-600 font-medium group-hover:text-brand transition-colors flex items-center justify-between">
+                    {MOCK_DETAIL.requirementSource}
+                    <ExternalLink size={12} className="shrink-0" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 投标响应内容区 */}
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 flex flex-col">
+          <div className="px-6 py-4 border-b border-gray-50 bg-gray-50/30">
+            <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+              <FileText size={16} className="text-brand" />
+              投标响应内容
+            </h3>
+          </div>
+          <div className="p-6 flex-1 flex flex-col">
+            <div className="flex-1">
+              <div className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap bg-brand/5 p-4 rounded-xl border border-brand/10">
+                {MOCK_DETAIL.responseContent.split('\n').map((line, i) => {
+                  // Simple highlight simulation for keywords
+                  const keywords = ['180日历天', '关键线路', '里程碑节点', '资源保障'];
+                  let content: React.ReactNode = line;
+                  keywords.forEach(kw => {
+                    if (line.includes(kw)) {
+                      const parts = line.split(kw);
+                      content = (
+                        <>
+                          {parts[0]}
+                          <span className="bg-brand/20 text-brand-dark font-bold px-1 rounded">{kw}</span>
+                          {parts[1]}
+                        </>
+                      );
+                    }
+                  });
+                  return <div key={i} className="mb-1">{content}</div>;
+                })}
+              </div>
+            </div>
+            <div className="mt-6 pt-4 border-t border-gray-50">
+              <div className="flex items-start gap-2 p-3 bg-gray-50 rounded-xl border border-gray-100 group cursor-pointer hover:border-brand/30 transition-all">
+                <Info size={14} className="text-gray-400 mt-0.5" />
+                <div className="flex-1">
+                  <div className="text-[10px] text-gray-400 mb-1">来源章节定位</div>
+                  <div className="text-xs text-gray-600 font-medium group-hover:text-brand transition-colors flex items-center justify-between">
+                    {MOCK_DETAIL.responseSource}
+                    <ExternalLink size={12} className="shrink-0" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
